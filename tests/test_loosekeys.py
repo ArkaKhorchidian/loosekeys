@@ -4,6 +4,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -74,7 +75,7 @@ def test_mask_never_reveals_much():
 # ---------------------------------------------------------------------------
 def test_scan_finds_everything_and_nothing_else(home):
     r = scan(all_locations(home))
-    got = {(str(f.location.path.relative_to(home)), f.kind) for f in r.findings}
+    got = {(f.location.path.relative_to(home).as_posix(), f.kind) for f in r.findings}
     assert got == {
         (".zsh_history", "openai"), (".zsh_history", "github"), (".zsh_history", "db-url"),
         (".bash_history", "huggingface"), (".python_history", "anthropic"), (".zshrc", "anthropic"),
@@ -83,7 +84,7 @@ def test_scan_finds_everything_and_nothing_else(home):
         ("code/shop/.env", "stripe-live"), ("code/shop/.env", "slack-webhook"), ("code/shop/.env", "generic"),
         ("code/side-project/.env", "stripe-live"),
     }
-    by = {(str(f.location.path.relative_to(home)), f.kind): f for f in r.findings}
+    by = {(f.location.path.relative_to(home).as_posix(), f.kind): f for f in r.findings}
     committed = by[("code/side-project/.env", "stripe-live")]
     assert committed.tracked and committed.severity == D.CRITICAL and any("remote" in n for n in committed.notes)
     assert any("untouched" in n for n in by[("code/shop/.env", "stripe-live")].notes)
@@ -118,7 +119,8 @@ def test_redact_history_is_surgical(home):
     n, backup = redact_file(hist)
     after = hist.read_bytes()
     assert n == 3 and backup.read_bytes() == before
-    assert stat.S_IMODE(hist.stat().st_mode) == 0o600 and stat.S_IMODE(backup.stat().st_mode) == 0o600
+    if sys.platform != "win32":  # Windows uses ACLs, not POSIX permission bits
+        assert stat.S_IMODE(hist.stat().st_mode) == 0o600 and stat.S_IMODE(backup.stat().st_mode) == 0o600
     assert T["openai"].encode() not in after and T["github"].encode() not in after
     assert after.count(b"[REDACTED]") == 3
     assert after.endswith(b": 1:0;echo caf\xc3\xa9 \x83\xa0\n")
