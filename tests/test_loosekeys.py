@@ -48,6 +48,17 @@ def test_provider_detectors(key, det):
     assert found == [(det, T[key])]
 
 
+@pytest.mark.parametrize("det,token", [
+    # base64url alphabets include "-", and a token can end with it; a trailing \b used to reject those
+    ("telegram", "1234" + "56789:" + "AA" + "x1Y2z3" * 5 + "ab-"),
+    ("sendgrid", "S" + "G." + "a1B2c3" * 3 + "a1B2" + "." + "Q9w8E7" * 7 + "-"),
+    ("gitlab", "gl" + "pat-" + "x1Y2z3" * 3 + "ab-"),
+])
+def test_tokens_ending_in_dash(det, token):
+    for text in (f"value: {token}\n", f"value: {token} trailing", f"'{token}'"):
+        assert [(m.detector.id, m.secret) for m in D.find(text)] == [(det, token)]
+
+
 def test_aws_secret_and_db_url():
     assert [m.detector.id for m in D.find(f"aws_secret_access_key = {T['aws_secret']}")] == ["aws-secret"]
     m = next(D.find(f"postgres://admin:{T['db_password']}@db:5432/x"))
